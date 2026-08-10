@@ -55,26 +55,67 @@ ShellRoot {
         command: ["niri", "msg", "action", "focus-workspace", targetWs.toString()]
     }
 
-    // ── niri workspace event stream - keeps bar.activeWs in sync with
-    // ANY workspace change (keyboard bind, bar click, or anything else),
-    // not just ones we personally triggered. Only runs under niri.
+    // ── niri: apply the current bulk float/tile mode to a single newly-
+    // opened window (see scripts/apply-float-mode.sh - it reads the same
+    // state file toggle-float.sh writes).
+    Process {
+        id: applyFloatMode
+        property string windowId: ""
+        command: ["bash", "-c",
+            "\"$HOME/.config/niri/scripts/apply-float-mode.sh\" " + applyFloatMode.windowId]
+    }
+
+    // ── niri event stream - keeps bar.activeWs in sync with ANY workspace
+    // change (keyboard bind, bar click, or anything else, not just ones we
+    // personally triggered), and makes newly-opened windows follow
+    // whatever floating/tiling mode was last toggled. Only runs under niri.
     // NOTE: idx is assumed 1-based to match `niri msg action
     // focus-workspace N` - verify against real niri output; niri's own
     // docs don't state the base explicitly.
     Process {
         id: niriEventStream
         running: root.isNiri
+
+        // Window ids we've already seen, so WindowOpenedOrChanged firing
+        // for a *property change* on an existing window (e.g. title
+        // update) doesn't get mistaken for a new window and re-snapped to
+        // the bulk mode, clobbering a manual per-window Mod+V override.
+        property var knownWindowIds: ({})
+
         command: ["niri", "msg", "--json", "event-stream"]
         stdout: SplitParser {
             onRead: function(line) {
                 var evt
                 try { evt = JSON.parse(line) } catch (e) { return }
-                if (!evt.WorkspacesChanged) return
-                var wss = evt.WorkspacesChanged.workspaces
-                for (var i = 0; i < wss.length; i++) {
-                    if (wss[i].is_focused) {
-                        bar.activeWs = wss[i].idx
-                        break
+
+                if (evt.WorkspacesChanged) {
+                    var wss = evt.WorkspacesChanged.workspaces
+                    for (var i = 0; i < wss.length; i++) {
+                        if (wss[i].is_focused) {
+                            bar.activeWs = wss[i].idx
+                            break
+                        }
+                    }
+                    return
+                }
+
+                if (evt.WindowsChanged) {
+                    // Initial full snapshot on connect - these windows
+                    // already exist with whatever state they already have,
+                    // just record them, don't touch anything.
+                    var all = evt.WindowsChanged.windows
+                    for (var j = 0; j < all.length; j++)
+                        niriEventStream.knownWindowIds[all[j].id] = true
+                    return
+                }
+
+                if (evt.WindowOpenedOrChanged) {
+                    var win = evt.WindowOpenedOrChanged.window
+                    if (niriEventStream.knownWindowIds[win.id]) return
+                    niriEventStream.knownWindowIds[win.id] = true
+                    if (!applyFloatMode.running) {
+                        applyFloatMode.windowId = win.id.toString()
+                        applyFloatMode.running  = true
                     }
                 }
             }
@@ -141,6 +182,26 @@ ShellRoot {
         function wsPrev(): void {
             bar.activeWs = bar.activeWs > 1 ? bar.activeWs - 1 : 4
         }
+
+        // Fires a real desktop notification (via the standard
+        // org.freedesktop.Notifications D-Bus interface), so it flows
+        // through the exact same NotificationServer -> NotificationStore
+        // pipeline as any other app's notification - shows as a toast and
+        // lands in history, no special-casing needed on the receiving end.
+        function notify(msg: string): void {
+            notifyProc.summary = msg
+            notifyProc.running = true
+        }
+    }
+
+    Process {
+        id: notifyProc
+        property string summary: ""
+        command: ["gdbus", "call", "--session",
+            "--dest", "org.freedesktop.Notifications",
+            "--object-path", "/org/freedesktop/Notifications",
+            "--method", "org.freedesktop.Notifications.Notify",
+            "niri", "0", "", "Window Layout", summary, "[]", "{}", "5000"]
     }
 
     // ── Bar ──────────────────────────────────────────────────────────────
