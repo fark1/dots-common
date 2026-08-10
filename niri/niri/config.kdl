@@ -1,0 +1,17 @@
+// Starts quickshell as a direct child of niri (not via some other
+// autostart path) - required for it to reliably inherit $NIRI_SOCKET,
+// which the bar's workspace-switch integration depends on.
+spawn-at-startup "quickshell"
+
+binds {
+    // Workspace switching - same physical keys as labwc's W-F1..F4, so
+    // muscle memory carries over between the two. niri's own
+    // focus-workspace action does the real switch directly; quickshell's
+    // bar picks it up via the niri event-stream (see shell.qml), so no
+    // separate bar-sync call is needed here the way labwc's rc.xml needs
+    // one.
+    Mod+F1 { focus-workspace 1; }
+    Mod+F2 { focus-workspace 2; }
+    Mod+F3 { focus-workspace 3; }
+    Mod+F4 { focus-workspace 4; }
+}

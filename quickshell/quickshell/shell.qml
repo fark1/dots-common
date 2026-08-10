@@ -5,6 +5,23 @@ import Quickshell
 import Quickshell.Io
 
 ShellRoot {
+    id: root
+
+    // ── Compositor detection (labwc vs niri) ───────────────────────────────
+    // Everything below that talks to the compositor branches on this - set
+    // once at startup, read everywhere else.
+    property bool isNiri: false
+
+    Process {
+        id: compositorDetect
+        command: ["sh", "-c", "echo $XDG_CURRENT_DESKTOP"]
+        running: true
+        stdout: SplitParser {
+            onRead: function(data) {
+                root.isNiri = data.trim().toLowerCase() === "niri"
+            }
+        }
+    }
 
     // ── Notification toasts (top-right overlay, independent of the bar) ───
     NotificationToasts {}
@@ -15,7 +32,9 @@ ShellRoot {
         precision: SystemClock.Minutes
     }
 
-    // ── Workspace switcher (dot clicks → ydotool Super+F1-4) ─────────────
+    // ── Workspace switcher, labwc (dot clicks → ydotool Super+F1-4,
+    // caught by labwc's own keybinds - labwc has no scriptable IPC for
+    // this, so a synthetic keypress is the only way in) ───────────────────
     // KEY_LEFTMETA=125  KEY_F1=59 F2=60 F3=61 F4=62
     Process {
         id: wsSwitcher
@@ -25,6 +44,40 @@ ShellRoot {
             var fk = fKeys[targetWs - 1]
             return ["bash", "-c",
                 "YDOTOOL_SOCKET=/tmp/.ydotool_socket ydotool key 125:1 " + fk + ":1 " + fk + ":0 125:0"]
+        }
+    }
+
+    // ── Workspace switcher, niri (direct IPC - niri has a real socket,
+    // no synthetic keypress needed) ────────────────────────────────────────
+    Process {
+        id: niriWsSwitch
+        property int targetWs: 1
+        command: ["niri", "msg", "action", "focus-workspace", targetWs.toString()]
+    }
+
+    // ── niri workspace event stream - keeps bar.activeWs in sync with
+    // ANY workspace change (keyboard bind, bar click, or anything else),
+    // not just ones we personally triggered. Only runs under niri.
+    // NOTE: idx is assumed 1-based to match `niri msg action
+    // focus-workspace N` - verify against real niri output; niri's own
+    // docs don't state the base explicitly.
+    Process {
+        id: niriEventStream
+        running: root.isNiri
+        command: ["niri", "msg", "--json", "event-stream"]
+        stdout: SplitParser {
+            onRead: function(line) {
+                var evt
+                try { evt = JSON.parse(line) } catch (e) { return }
+                if (!evt.WorkspacesChanged) return
+                var wss = evt.WorkspacesChanged.workspaces
+                for (var i = 0; i < wss.length; i++) {
+                    if (wss[i].is_focused) {
+                        bar.activeWs = wss[i].idx
+                        break
+                    }
+                }
+            }
         }
     }
 
@@ -237,7 +290,12 @@ ShellRoot {
                             cursorShape:  Qt.PointingHandCursor
                             onClicked: {
                                 bar.activeWs = wsIcon.wsNum
-                                if (!wsSwitcher.running) {
+                                if (root.isNiri) {
+                                    if (!niriWsSwitch.running) {
+                                        niriWsSwitch.targetWs = wsIcon.wsNum
+                                        niriWsSwitch.running  = true
+                                    }
+                                } else if (!wsSwitcher.running) {
                                     wsSwitcher.targetWs = wsIcon.wsNum
                                     wsSwitcher.running  = true
                                 }
