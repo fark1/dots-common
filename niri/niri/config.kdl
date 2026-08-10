@@ -3,6 +3,11 @@
 // which the bar's workspace-switch integration depends on.
 spawn-at-startup "quickshell"
 
+// Wallpaper - mirrors common/labwc/autostart's swaybg line. spawn-sh (not
+// plain spawn-at-startup) because $HOME needs shell expansion to stay
+// portable across machines, matching that file's own comment.
+spawn-sh-at-startup "swaybg -i \"$HOME/.config/dots/dots-common/wallpapers/wallhaven-nmdpyk_1920x1080.png\""
+
 binds {
     // Workspace switching - same physical keys as labwc's W-F1..F4, so
     // muscle memory carries over between the two. niri's own
@@ -14,4 +19,12 @@ binds {
     Mod+F2 { focus-workspace 2; }
     Mod+F3 { focus-workspace 3; }
     Mod+F4 { focus-workspace 4; }
+
+    // App launchers - same keys as labwc's W-r / W-t.
+    Mod+R { spawn "fuzzel"; }
+    Mod+T { spawn "foot"; }
+
+    // Screenshots - same keys and commands as labwc's W-S-s / W-S-p.
+    Mod+Shift+S { spawn-sh "grim -g \"$(slurp)\" - | wl-copy"; }
+    Mod+Shift+P { spawn-sh "grim -g \"$(slurp)\" $HOME/scrots/$(date +%Y%m%d_%H%M%S).png"; }
 }
