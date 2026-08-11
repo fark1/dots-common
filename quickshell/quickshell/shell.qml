@@ -82,6 +82,13 @@ ShellRoot {
         // the bulk mode, clobbering a manual per-window Mod+V override.
         property var knownWindowIds: ({})
 
+        // Workspace id -> name, kept current from WorkspacesChanged.
+        // WorkspaceActivated (the event that actually fires on a plain
+        // focus switch between already-existing workspaces) only gives an
+        // id, not a name - this is what lets us resolve it.
+        property var workspaceNames: ({})
+        property var nameToNum: ({ "one": 1, "two": 2, "three": 3, "four": 4 })
+
         command: ["niri", "msg", "--json", "event-stream"]
         stdout: SplitParser {
             onRead: function(line) {
@@ -89,13 +96,31 @@ ShellRoot {
                 try { evt = JSON.parse(line) } catch (e) { return }
 
                 if (evt.WorkspacesChanged) {
+                    // Full resend of the workspace set - fires on
+                    // create/remove/rename, NOT on plain focus switches
+                    // between already-existing workspaces (that's
+                    // WorkspaceActivated below). Rebuild the id->name map
+                    // and, same as WorkspaceActivated, sync the bar in case
+                    // the focused one changed as part of this update too.
                     var wss = evt.WorkspacesChanged.workspaces
+                    var names = {}
+                    var focusedName = null
                     for (var i = 0; i < wss.length; i++) {
-                        if (wss[i].is_focused) {
-                            bar.activeWs = wss[i].idx
-                            break
-                        }
+                        names[wss[i].id] = wss[i].name
+                        if (wss[i].is_focused) focusedName = wss[i].name
                     }
+                    niriEventStream.workspaceNames = names
+                    var n = niriEventStream.nameToNum[focusedName]
+                    if (n) bar.activeWs = n
+                    return
+                }
+
+                if (evt.WorkspaceActivated && evt.WorkspaceActivated.focused) {
+                    // The actual per-switch event - fires on every
+                    // keybind/click/anything that changes focus.
+                    var name = niriEventStream.workspaceNames[evt.WorkspaceActivated.id]
+                    var num = niriEventStream.nameToNum[name]
+                    if (num) bar.activeWs = num
                     return
                 }
 
@@ -122,38 +147,6 @@ ShellRoot {
         }
     }
 
-    // ── Volume poll (every 1s) ────────────────────────────────────────────
-    Timer {
-        interval: 1000
-        repeat: true
-        running: true
-        onTriggered: { if (!volQuery.running) volQuery.running = true }
-    }
-
-    Process {
-        id: volQuery
-        command: ["pactl", "get-sink-volume", "@DEFAULT_SINK@"]
-        running: true
-        stdout: SplitParser {
-            onRead: function(data) {
-                var m = data.match(/(\d+)%/)
-                if (m) bar.volume = m[1] + "%"
-            }
-        }
-    }
-
-    // ── Volume adjust (Ctrl+Super+scroll over the volume widget) ──────────
-    Process {
-        id: volAdjust
-        property string delta: "+5%"
-        command: ["pactl", "set-sink-volume", "@DEFAULT_SINK@", delta]
-    }
-
-    // ── pavucontrol launcher ──────────────────────────────────────────────
-    Process {
-        id: pavuProc
-        command: ["pavucontrol"]
-    }
 
     // ── Bar IPC ───────────────────────────────────────────────────────────
     IpcHandler {
@@ -192,6 +185,50 @@ ShellRoot {
             notifyProc.summary = msg
             notifyProc.running = true
         }
+
+        // Arms the drag-to-reposition gesture (see DragOverlay.qml) -
+        // bound to the labwc Ctrl+Shift+grave keybind. Auto-disarms after
+        // 10s so it can't get stuck catching input forever if the drag
+        // never happens.
+        function armDrag(): void {
+            BarState.dragArmed = true
+            dragArmTimeout.restart()
+        }
+    }
+
+    Timer {
+        id: dragArmTimeout
+        interval: 10000
+        onTriggered: BarState.dragArmed = false
+    }
+
+    BottomBar {}
+    DragOverlay {}
+
+    // ── Workspace-switch OSD ────────────────────────────────────────────
+    // Fires on any change to bar.activeWs, regardless of what caused it
+    // (icon click, labwc keybind, niri event stream, IPC setWs/wsNext/
+    // wsPrev) - one hook point covers every switch path already in this
+    // file instead of duplicating a trigger at each one. Bottom-bar-only
+    // on purpose: the top bar already shows the active workspace directly
+    // via its own icons, the OSD is specifically to cover for the bottom
+    // bar not having workspace icons at all.
+    property int previousWs: 1
+
+    WorkspaceOSD {
+        id: workspaceOsd
+    }
+
+    Connections {
+        target: bar
+        function onActiveWsChanged() {
+            if (BarState.position === "bottom") {
+                workspaceOsd.direction = bar.activeWs > root.previousWs ? 1 : -1
+                workspaceOsd.activeWs  = bar.activeWs
+                workspaceOsd.shown     = true
+            }
+            root.previousWs = bar.activeWs
+        }
     }
 
     Process {
@@ -208,6 +245,8 @@ ShellRoot {
     PanelWindow {
         id: bar
 
+        visible: BarState.position === "top"
+
         anchors {
             top: true
             left: true
@@ -216,7 +255,6 @@ ShellRoot {
 
         property bool   shown:    true
         property int    activeWs: 1
-        property string volume:   "–"
 
         implicitHeight: 24
         exclusionMode:  ExclusionMode.Auto
@@ -251,6 +289,8 @@ ShellRoot {
             Rectangle {
                 anchors.fill: parent
                 color: "#07080a"
+                border.width: BarState.dragArmed ? 1 : 0
+                border.color: "#94F7C5"
             }
 
             // ── Left: workspace shapes ──────────────────────────────────
@@ -403,71 +443,7 @@ ShellRoot {
                     barWindow: bar
                 }
 
-                Item {
-                    id: volWidget
-
-                    property bool hovered: false
-
-                    // icon + left/right padding, plus the percentage label's
-                    // width only when hover-revealed
-                    width:  14 + 12 + (hovered ? volLabel.implicitWidth + 6 : 0)
-                    height: 24
-
-                    Behavior on width {
-                        NumberAnimation { duration: 150; easing.type: Easing.InOutCubic }
-                    }
-
-                    Image {
-                        id: volIconSource
-                        anchors { left: parent.left; leftMargin: 6; verticalCenter: parent.verticalCenter }
-                        width:  14
-                        height: 14
-                        source: Qt.resolvedUrl("icons/volume.svg")
-                        sourceSize: Qt.size(28, 28)
-                        visible: false
-                    }
-
-                    MultiEffect {
-                        id: volIconEffect
-                        anchors.fill: volIconSource
-                        source: volIconSource
-                        colorization: 1.0
-                        colorizationColor: "#aaaaaa"
-                    }
-
-                    Text {
-                        id: volLabel
-                        anchors { left: volIconEffect.right; leftMargin: 6; verticalCenter: parent.verticalCenter }
-                        text:  bar.volume
-                        color: "#aaaaaa"
-                        font.family:    "Fairfax HD"
-                        font.pixelSize: 11
-                        renderType:     Text.NativeRendering
-                        opacity: volWidget.hovered ? 1.0 : 0.0
-                        visible: opacity > 0
-
-                        Behavior on opacity {
-                            NumberAnimation { duration: 150 }
-                        }
-                    }
-
-                    MouseArea {
-                        anchors.fill: parent
-                        cursorShape:  Qt.PointingHandCursor
-                        hoverEnabled: true
-                        onEntered: volWidget.hovered = true
-                        onExited:  volWidget.hovered = false
-                        onClicked: if (!pavuProc.running) pavuProc.running = true
-
-                        onWheel: wheel => {
-                            if (!(wheel.modifiers & Qt.ControlModifier) || !(wheel.modifiers & Qt.MetaModifier))
-                                return
-                            volAdjust.delta = wheel.angleDelta.y > 0 ? "+5%" : "-5%"
-                            if (!volAdjust.running) volAdjust.running = true
-                            if (!volQuery.running) volQuery.running = true
-                        }
-                    }
-                }
+                VolumeWidget {}
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
@@ -479,6 +455,7 @@ ShellRoot {
                     renderType:     Text.NativeRendering
                 }
             }
+
         }
     }
 }

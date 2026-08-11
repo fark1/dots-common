@@ -163,6 +163,16 @@
       <action name="Execute"><command>quickshell ipc call bar toggle</command></action>
     </keybind>
 
+    <!-- Arm bar drag-to-reposition: hold and drag the bar toward the top
+         or bottom edge to snap it there. labwc doesn't support key
+         chords/nested keybinds at all (an Openbox feature it dropped -
+         the earlier Ctrl+Shift+Z-then-Q attempt was invalid and broke
+         parsing of this whole section), so this has to be a single
+         combo. -->
+    <keybind key="C-S-grave">
+      <action name="Execute"><command>quickshell ipc call bar armDrag</command></action>
+    </keybind>
+
   </keyboard>
 
   <mouse>
