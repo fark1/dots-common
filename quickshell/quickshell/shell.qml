@@ -153,6 +153,10 @@ ShellRoot {
         target: "bar"
 
         function toggle(): void {
+            if (BarState.position === "bottom") {
+                bottomBarInst.toggle()
+                return
+            }
             if (bar.shown) {
                 bar.shown = false
                 hideTimer.start()
@@ -196,14 +200,26 @@ ShellRoot {
         }
     }
 
+    // ── Launcher IPC ─────────────────────────────────────────────────────
+    // Toggle itself is gated in LauncherState.toggle() to only open while
+    // the bottom bar is active - see Launcher.qml.
+    IpcHandler {
+        target: "launcher"
+
+        function toggle(): void {
+            LauncherState.toggle()
+        }
+    }
+
     Timer {
         id: dragArmTimeout
         interval: 10000
         onTriggered: BarState.dragArmed = false
     }
 
-    BottomBar {}
+    BottomBar { id: bottomBarInst }
     DragOverlay {}
+    Launcher {}
 
     // ── Workspace-switch OSD ────────────────────────────────────────────
     // Fires on any change to bar.activeWs, regardless of what caused it

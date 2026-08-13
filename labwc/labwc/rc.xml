@@ -173,6 +173,12 @@
       <action name="Execute"><command>quickshell ipc call bar armDrag</command></action>
     </keybind>
 
+    <!-- App launcher - only actually opens while the bottom bar is active,
+         see LauncherState.toggle() in dots-common/quickshell. -->
+    <keybind key="W-space">
+      <action name="Execute"><command>quickshell ipc call launcher toggle</command></action>
+    </keybind>
+
   </keyboard>
 
   <mouse>
