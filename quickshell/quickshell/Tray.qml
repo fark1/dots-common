@@ -160,22 +160,49 @@ Item {
         id: trayMenu
 
         visible: root.openItem !== null
+        // Built-in click-outside-to-dismiss - Quickshell hides the popup
+        // itself when this is set, so the state needs to be synced back
+        // (see onVisibleChanged below) or the visible: binding above would
+        // just reassert it open again.
+        grabFocus: true
+        onVisibleChanged: if (!visible) root.openItem = null
+
         color: "transparent"
         implicitWidth: 180
-        // Fixed size, same reasoning as NotificationCenter's historyPopup:
-        // a menu whose contents arrive asynchronously item-by-item (Steam's
-        // DBusMenu fetch, see the log - 16 separate layout updates) would
-        // otherwise resize this mapped Wayland popup surface on every single
-        // item, which corrupts the rendered buffer instead of resizing
-        // cleanly. Content scrolls inside a Flickable instead.
-        implicitHeight: 300
 
+        // Sized to content instead of a flat fixed height, but debounced:
+        // a menu whose contents arrive asynchronously item-by-item
+        // (Steam's DBusMenu fetch, see the log - 16 separate layout
+        // updates) resizing this mapped Wayland popup surface on every
+        // single item corrupts the rendered buffer instead of resizing
+        // cleanly. Settling on a size only after content stops changing
+        // for a beat avoids that while still fitting menus that arrive
+        // complete up front (the common case). Still capped and
+        // scrollable via the Flickable below for the rare very-long menu.
+        implicitHeight: trayMenu.settledHeight
+
+        property int settledHeight: 60
+
+        Timer {
+            id: resizeSettle
+            interval: 120
+            onTriggered: trayMenu.settledHeight = Math.min(300, Math.max(60, menuColumn.implicitHeight + 8))
+        }
+
+        Connections {
+            target: menuColumn
+            function onImplicitHeightChanged() { resizeSettle.restart() }
+        }
+
+        // Opens downward off the top bar, but upward off the bottom bar -
+        // opening downward off the bottom bar would run the popup off the
+        // bottom of the screen.
         anchor {
             window: root.barWindow
             item: root
-            edges: Edges.Bottom | Edges.Left
-            gravity: Edges.Bottom | Edges.Right
-            margins { top: 6 }
+            edges:   BarState.position === "bottom" ? (Edges.Top | Edges.Left)    : (Edges.Bottom | Edges.Left)
+            gravity: BarState.position === "bottom" ? (Edges.Top | Edges.Right)   : (Edges.Bottom | Edges.Right)
+            margins { top: BarState.position === "bottom" ? 0 : 6; bottom: BarState.position === "bottom" ? 6 : 0 }
         }
 
         Rectangle {

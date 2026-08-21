@@ -4,14 +4,13 @@ import Quickshell.Io
 import Quickshell.Wayland
 
 // Windows-taskbar-style running-app row via ToplevelManager
-// (wlr-foreign-toplevel-management - compositor-agnostic, works on labwc
-// and niri alike). Multiple windows of the same app collapse into one
-// icon with a small dot-per-window indicator, same as Windows grouping.
-// Clicking activates the group's most-recently-cycled window; clicking
-// again while already focused cycles to the next one. Real window
-// thumbnails on hover aren't possible here - that needs Hyprland's
-// hyprland-toplevel-export-v1, which labwc/niri don't implement - so
-// there's no hover preview, just the click-cycle.
+// (wlr-foreign-toplevel-management, supported by labwc). Multiple windows
+// of the same app collapse into one icon with a small dot-per-window
+// indicator, same as Windows grouping. Clicking activates the group's
+// most-recently-cycled window; clicking again while already focused
+// cycles to the next one. Real window thumbnails on hover aren't possible
+// here - that needs Hyprland's hyprland-toplevel-export-v1, which labwc
+// doesn't implement - so there's no hover preview, just the click-cycle.
 // Icon order is drag-to-reorder (drag past a neighbour to swap) and
 // persisted to disk, same file-based mechanism as BarState.position.
 Item {

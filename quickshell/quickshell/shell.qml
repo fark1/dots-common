@@ -7,22 +7,6 @@ import Quickshell.Io
 ShellRoot {
     id: root
 
-    // ── Compositor detection (labwc vs niri) ───────────────────────────────
-    // Everything below that talks to the compositor branches on this - set
-    // once at startup, read everywhere else.
-    property bool isNiri: false
-
-    Process {
-        id: compositorDetect
-        command: ["sh", "-c", "echo $XDG_CURRENT_DESKTOP"]
-        running: true
-        stdout: SplitParser {
-            onRead: function(data) {
-                root.isNiri = data.trim().toLowerCase() === "niri"
-            }
-        }
-    }
-
     // ── Notification toasts (top-right overlay, independent of the bar) ───
     NotificationToasts {}
 
@@ -46,107 +30,6 @@ ShellRoot {
                 "YDOTOOL_SOCKET=/tmp/.ydotool_socket ydotool key 125:1 " + fk + ":1 " + fk + ":0 125:0"]
         }
     }
-
-    // ── Workspace switcher, niri (direct IPC - niri has a real socket,
-    // no synthetic keypress needed) ────────────────────────────────────────
-    Process {
-        id: niriWsSwitch
-        property int targetWs: 1
-        command: ["niri", "msg", "action", "focus-workspace", targetWs.toString()]
-    }
-
-    // ── niri: apply the current bulk float/tile mode to a single newly-
-    // opened window (see scripts/apply-float-mode.sh - it reads the same
-    // state file toggle-float.sh writes).
-    Process {
-        id: applyFloatMode
-        property string windowId: ""
-        command: ["bash", "-c",
-            "\"$HOME/.config/niri/scripts/apply-float-mode.sh\" " + applyFloatMode.windowId]
-    }
-
-    // ── niri event stream - keeps bar.activeWs in sync with ANY workspace
-    // change (keyboard bind, bar click, or anything else, not just ones we
-    // personally triggered), and makes newly-opened windows follow
-    // whatever floating/tiling mode was last toggled. Only runs under niri.
-    // NOTE: idx is assumed 1-based to match `niri msg action
-    // focus-workspace N` - verify against real niri output; niri's own
-    // docs don't state the base explicitly.
-    Process {
-        id: niriEventStream
-        running: root.isNiri
-
-        // Window ids we've already seen, so WindowOpenedOrChanged firing
-        // for a *property change* on an existing window (e.g. title
-        // update) doesn't get mistaken for a new window and re-snapped to
-        // the bulk mode, clobbering a manual per-window Mod+V override.
-        property var knownWindowIds: ({})
-
-        // Workspace id -> name, kept current from WorkspacesChanged.
-        // WorkspaceActivated (the event that actually fires on a plain
-        // focus switch between already-existing workspaces) only gives an
-        // id, not a name - this is what lets us resolve it.
-        property var workspaceNames: ({})
-        property var nameToNum: ({ "one": 1, "two": 2, "three": 3, "four": 4 })
-
-        command: ["niri", "msg", "--json", "event-stream"]
-        stdout: SplitParser {
-            onRead: function(line) {
-                var evt
-                try { evt = JSON.parse(line) } catch (e) { return }
-
-                if (evt.WorkspacesChanged) {
-                    // Full resend of the workspace set - fires on
-                    // create/remove/rename, NOT on plain focus switches
-                    // between already-existing workspaces (that's
-                    // WorkspaceActivated below). Rebuild the id->name map
-                    // and, same as WorkspaceActivated, sync the bar in case
-                    // the focused one changed as part of this update too.
-                    var wss = evt.WorkspacesChanged.workspaces
-                    var names = {}
-                    var focusedName = null
-                    for (var i = 0; i < wss.length; i++) {
-                        names[wss[i].id] = wss[i].name
-                        if (wss[i].is_focused) focusedName = wss[i].name
-                    }
-                    niriEventStream.workspaceNames = names
-                    var n = niriEventStream.nameToNum[focusedName]
-                    if (n) bar.activeWs = n
-                    return
-                }
-
-                if (evt.WorkspaceActivated && evt.WorkspaceActivated.focused) {
-                    // The actual per-switch event - fires on every
-                    // keybind/click/anything that changes focus.
-                    var name = niriEventStream.workspaceNames[evt.WorkspaceActivated.id]
-                    var num = niriEventStream.nameToNum[name]
-                    if (num) bar.activeWs = num
-                    return
-                }
-
-                if (evt.WindowsChanged) {
-                    // Initial full snapshot on connect - these windows
-                    // already exist with whatever state they already have,
-                    // just record them, don't touch anything.
-                    var all = evt.WindowsChanged.windows
-                    for (var j = 0; j < all.length; j++)
-                        niriEventStream.knownWindowIds[all[j].id] = true
-                    return
-                }
-
-                if (evt.WindowOpenedOrChanged) {
-                    var win = evt.WindowOpenedOrChanged.window
-                    if (niriEventStream.knownWindowIds[win.id]) return
-                    niriEventStream.knownWindowIds[win.id] = true
-                    if (!applyFloatMode.running) {
-                        applyFloatMode.windowId = win.id.toString()
-                        applyFloatMode.running  = true
-                    }
-                }
-            }
-        }
-    }
-
 
     // ── Bar IPC ───────────────────────────────────────────────────────────
     IpcHandler {
@@ -223,9 +106,9 @@ ShellRoot {
 
     // ── Workspace-switch OSD ────────────────────────────────────────────
     // Fires on any change to bar.activeWs, regardless of what caused it
-    // (icon click, labwc keybind, niri event stream, IPC setWs/wsNext/
-    // wsPrev) - one hook point covers every switch path already in this
-    // file instead of duplicating a trigger at each one. Bottom-bar-only
+    // (icon click, labwc keybind, IPC setWs/wsNext/wsPrev) - one hook
+    // point covers every switch path already in this file instead of
+    // duplicating a trigger at each one. Bottom-bar-only
     // on purpose: the top bar already shows the active workspace directly
     // via its own icons, the OSD is specifically to cover for the bottom
     // bar not having workspace icons at all.
@@ -254,7 +137,7 @@ ShellRoot {
             "--dest", "org.freedesktop.Notifications",
             "--object-path", "/org/freedesktop/Notifications",
             "--method", "org.freedesktop.Notifications.Notify",
-            "niri", "0", "", "Window Layout", summary, "[]", "{}", "5000"]
+            "labwc", "0", "", "Window Layout", summary, "[]", "{}", "5000"]
     }
 
     // ── Bar ──────────────────────────────────────────────────────────────
@@ -407,12 +290,7 @@ ShellRoot {
                             cursorShape:  Qt.PointingHandCursor
                             onClicked: {
                                 bar.activeWs = wsIcon.wsNum
-                                if (root.isNiri) {
-                                    if (!niriWsSwitch.running) {
-                                        niriWsSwitch.targetWs = wsIcon.wsNum
-                                        niriWsSwitch.running  = true
-                                    }
-                                } else if (!wsSwitcher.running) {
+                                if (!wsSwitcher.running) {
                                     wsSwitcher.targetWs = wsIcon.wsNum
                                     wsSwitcher.running  = true
                                 }

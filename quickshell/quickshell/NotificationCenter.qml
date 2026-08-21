@@ -68,6 +68,13 @@ Item {
         id: historyPopup
 
         visible: root.open
+        // Built-in click-outside-to-dismiss - Quickshell hides the popup
+        // itself when this is set, so the state needs to be synced back
+        // (see onVisibleChanged below) or the visible: binding above would
+        // just reassert it open again.
+        grabFocus: true
+        onVisibleChanged: if (!visible) root.open = false
+
         color: "transparent"
         implicitWidth: 300
         // fixed regardless of content: this is a real Wayland popup surface,
@@ -78,12 +85,15 @@ Item {
         // implicitHeight directly.
         implicitHeight: 220
 
+        // Opens downward off the top bar, but upward off the bottom bar -
+        // opening downward off the bottom bar would run the popup off the
+        // bottom of the screen.
         anchor {
             window: root.barWindow
             item: root
-            edges: Edges.Bottom | Edges.Right
-            gravity: Edges.Bottom | Edges.Left
-            margins { top: 6 }
+            edges:   BarState.position === "bottom" ? (Edges.Top | Edges.Right)  : (Edges.Bottom | Edges.Right)
+            gravity: BarState.position === "bottom" ? (Edges.Top | Edges.Left)   : (Edges.Bottom | Edges.Left)
+            margins { top: BarState.position === "bottom" ? 0 : 6; bottom: BarState.position === "bottom" ? 6 : 0 }
         }
 
         Rectangle {
