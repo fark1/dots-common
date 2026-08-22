@@ -1,0 +1,1 @@
+WINEDLLOVERRIDES="OnlineFix64=n;SteamOverlay64=n;winmm=n,b;dnet=n;steam_api64=n;winhttp=n,b" %command% "paste this into the laucnher options to play the onliefix games on linux "
