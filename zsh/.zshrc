@@ -15,9 +15,9 @@ export PATH="$HOME/.emacs.d/bin:$PATH"
 # ---------------------------------------------------------------------------
 # eza - modern colored/icons ls replacement
 # ---------------------------------------------------------------------------
-alias ls='eza -l --icons --git'
-alias ll='eza -l --icons --git'
-alias la='eza -la --icons --git'
+alias ls='eza -l  --git'
+alias ll='eza -l  --git'
+alias la='eza -la  --git'
 alias lt='eza --tree --icons'
 
 # ---------------------------------------------------------------------------
