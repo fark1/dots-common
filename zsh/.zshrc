@@ -10,12 +10,12 @@ export PATH="$HOME/.emacs.d/bin:$PATH"
 
 #rust shanenigasn
 
-export PKG_CONFIG_PATH=/usr/lib/pkgconfig:/usr/share/pkgconfig
+#export PKG_CONFIG_PATH=/usr/lib/pkgconfig:/usr/share/pkgconfig
 
 # ---------------------------------------------------------------------------
 # eza - modern colored/icons ls replacement
 # ---------------------------------------------------------------------------
-alias ls='eza --icons'
+alias ls='eza -l --icons --git'
 alias ll='eza -l --icons --git'
 alias la='eza -la --icons --git'
 alias lt='eza --tree --icons'
